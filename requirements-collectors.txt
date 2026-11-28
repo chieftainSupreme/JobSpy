@@ -1,0 +1,15 @@
+# Packages the Lighthouse collectors need on top of the JobSpy library (pyproject.toml).
+# Pinned to what the working .venv had on 2026-11-28.
+# duckdb must match the version MotherDuck supports (Lighthouse CLAUDE.md: 1.5.6); don't upgrade it on its own.
+# Install: .venv\Scripts\python.exe -m pip install -e . -r requirements-collectors.txt
+duckdb==1.5.6
+requests==2.34.2
+curl_cffi==0.17.0
+beautifulsoup4==4.15.0
+markdownify==1.2.3
+pydantic==2.14.3
+numpy==2.5.4
+pandas==3.1.1
+# dashboard.py / fortune_dashboard.py
+streamlit==1.67.0
+altair==6.3.0

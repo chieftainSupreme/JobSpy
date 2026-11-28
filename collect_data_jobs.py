@@ -413,7 +413,7 @@ def refresh_view(con: duckdb.DuckDBPyConnection) -> None:
     )
 
 
-CONTRACT_TABLES = ("jobs", "org_jobs", "ats_jobs", "frontier_jobs")
+CONTRACT_TABLES = ("jobs", "org_jobs", "ats_jobs", "frontier_jobs", "fortune_jobs")
 _CONTRACT_READY: set[str] = set()
 _RUN_ID: str | None = None
 
