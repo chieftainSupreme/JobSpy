@@ -376,6 +376,7 @@ def scrape_org(
                 axis=1,
             )
         ].copy()
+        matched = matched[matched["description"].fillna("").astype(str).str.strip().ne("")].copy()
         matched["organization_id"] = org_id
         matched["organization_name"] = name
         matched["organization_domain"] = domain or None
