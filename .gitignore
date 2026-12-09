@@ -8,3 +8,8 @@
 *.pyc
 .env
 dist
+# Lighthouse collectors: local runtime files and one-off probes
+/.venv/
+/logs/
+/data/
+/scratch/

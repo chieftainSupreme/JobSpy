@@ -33,6 +33,15 @@ from jobspy.ziprecruiter.util import direct_url, page_values
 class ZipRecruiter(Scraper):
     base_url = "https://www.ziprecruiter.com"
     delay = (3, 7)
+    detail_delay = (1, 2)
+
+    def slow_down(self) -> tuple[int, int]:
+        """A refusal means the current pace is too fast. Add one second and stay under 8-12."""
+        low, high = type(self).detail_delay
+        if high < 12:
+            low, high = low + 1, high + 1
+            type(self).detail_delay = (low, high)
+        return type(self).detail_delay
 
     def scrape(self, scraper_input: ScraperInput) -> list[JobPost]:
         self.scraper_input = scraper_input
@@ -49,14 +58,31 @@ class ZipRecruiter(Scraper):
             if page > first_page:
                 time.sleep(random.uniform(*self.delay))
             self.log.info(f"search page: {page}")
+            # /jobs-search/1 redirects to /jobs-search
+            path = "/jobs-search" if page == 1 else f"/jobs-search/{page}"
+            search = None
+            last_error: Exception | None = None
+            for attempt in range(3):
+                try:
+                    response = self.session.get(
+                        self.base_url + path, params=params, allow_redirects=True
+                    )
+                    check_status(response)
+                    search = JobSearch.model_validate(
+                        page_values(response.text, "jobKeysMap", "jobCards", "jobCount")
+                    )
+                    break
+                except Exception as e:
+                    last_error = e
+                    low, high = self.slow_down()
+                    self.log.warning(f"search refused, job wait is now {low}-{high}s")
+                    if attempt == 2:
+                        break
+                    time.sleep(20 * (attempt + 1))
+            if search is None:
+                self.fail(str(last_error))
+                break
             try:
-                # /jobs-search/1 redirects to /jobs-search
-                path = "/jobs-search" if page == 1 else f"/jobs-search/{page}"
-                response = self.session.get(self.base_url + path, params=params)
-                check_status(response)
-                search = JobSearch.model_validate(
-                    page_values(response.text, "jobKeysMap", "jobCards", "jobCount")
-                )
                 last_page = math.ceil(search.jobCount / jobs_per_page)
                 jobs = {job.get("listingKey"): job for job in search.jobs}
                 new_jobs = [job for key, job in jobs.items() if key not in seen]
@@ -133,9 +159,10 @@ class ZipRecruiter(Scraper):
             is_remote=any("REMOTE" in t.name for t in job.locationTypes),
             **self._parse_salary(job.pay).model_dump(),
         )
-        if self.scraper_input.fetch_description:
-            details = self._fetch_details(job.listingKey, job_post.job_url)
-            job_post = job_post.model_copy(update=details)
+        # The search card has no job text. One page fetch per job is how ZipRecruiter
+        # returns htmlFullDescription, so collectors always ask for it.
+        details = self._fetch_details(job.listingKey, job_post.job_url)
+        job_post = job_post.model_copy(update=details)
         return job_post
 
     @staticmethod
@@ -161,9 +188,27 @@ class ZipRecruiter(Scraper):
         )
 
     def _fetch_details(self, job_id: str | None, job_url: str) -> dict[str, object]:
+        response = None
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                time.sleep(random.uniform(*self.detail_delay))
+                response = self.session.get(job_url, allow_redirects=True)
+                check_status(response)
+                if "jobDetails" not in response.text:
+                    raise ValueError("no jobDetails in the page")
+                break
+            except Exception as e:
+                last_error = e
+                message = str(e)
+                if any(token in message for token in ("403", "429", "no jobDetails")):
+                    low, high = self.slow_down()
+                    self.log.warning(f"job page refused, job wait is now {low}-{high}s")
+                if attempt == 2:
+                    self.log.warning(f"job {job_id}: {last_error}")
+                    return {}
+                time.sleep(15)
         try:
-            response = self.session.get(job_url, allow_redirects=True)
-            check_status(response)
             job = JobDetails.model_validate(
                 page_values(response.text, "jobDetails")["jobDetails"]
             )
